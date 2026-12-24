@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
-const schema = z.object({
+const agentSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().max(180).optional().default(""),
   businessBrief: z.string().trim().min(20).max(8000),
@@ -29,33 +29,34 @@ export async function GET() {
     );
   }
 
-  const { data, error } = await supabase
+  const {
+    data: workspace,
+    error: workspaceError,
+  } = await supabase
     .from("workspaces")
     .select("id")
     .eq("owner_id", user.id)
     .maybeSingle()
     .overrideTypes<WorkspaceResult, { merge: false }>();
 
-  if (error || !data) {
+  if (workspaceError || !workspace) {
     return NextResponse.json({ agents: [] });
   }
 
-  const result = await supabase
+  const { data: agents, error } = await supabase
     .from("agents")
     .select("*")
-    .eq("workspace_id", data.id)
+    .eq("workspace_id", workspace.id)
     .order("created_at", { ascending: false });
 
-  if (result.error) {
+  if (error) {
     return NextResponse.json(
       { error: "Could not load agents" },
       { status: 500 }
     );
   }
 
-  return NextResponse.json({
-    agents: result.data,
-  });
+  return NextResponse.json({ agents });
 }
 
 export async function POST(request: Request) {
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null);
-  const parsed = schema.safeParse(body);
+  const parsed = agentSchema.safeParse(body);
 
   if (!parsed.success) {
     return NextResponse.json(
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
   }
 
   const {
-    data: workspaceData,
+    data: workspace,
     error: workspaceError,
   } = await supabase
     .from("workspaces")
@@ -96,7 +97,7 @@ export async function POST(request: Request) {
     .maybeSingle()
     .overrideTypes<WorkspaceResult, { merge: false }>();
 
-  if (workspaceError || !workspaceData) {
+  if (workspaceError || !workspace) {
     return NextResponse.json(
       {
         error:
@@ -106,10 +107,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data, error } = await supabase
+  const { data: agent, error } = await supabase
     .from("agents")
     .insert({
-      workspace_id: workspaceData.id,
+      workspace_id: workspace.id,
       name: parsed.data.name,
       description: parsed.data.description || null,
       business_brief: parsed.data.businessBrief,
@@ -119,15 +120,18 @@ export async function POST(request: Request) {
     .select("id,name,is_published")
     .single();
 
-  if (error || !data) {
+  if (error || !agent) {
     return NextResponse.json(
-      { error: "Could not create agent. Check your database migration." },
+      {
+        error:
+          "Could not create agent. Check your database migration.",
+      },
       { status: 500 }
     );
   }
 
   return NextResponse.json(
-    { agent: data },
+    { agent },
     { status: 201 }
   );
 }
