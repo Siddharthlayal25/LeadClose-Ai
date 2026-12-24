@@ -7,10 +7,6 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-/**
- * Explicit Supabase table definitions.
- * Every table has a Row, Insert and Update type.
- */
 type Table<
   Row extends Record<string, unknown>,
   Insert extends Record<string, unknown>,
