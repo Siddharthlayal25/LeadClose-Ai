@@ -1,0 +1,5 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+const schema=z.object({rating:z.number().int().min(1).max(5),content:z.string().trim().min(8).max(1200),displayName:z.string().trim().max(60).optional().default("")});
+export async function POST(request:Request){const supabase=await createClient();const {data:{user}}=await supabase.auth.getUser();if(!user)return NextResponse.json({error:"Please log in to submit feedback."},{status:401});const parsed=schema.safeParse(await request.json().catch(()=>null));if(!parsed.success)return NextResponse.json({error:parsed.error.issues[0]?.message||"Invalid feedback"},{status:400});const {error}=await supabase.from("feedback").upsert({user_id:user.id,rating:parsed.data.rating,content:parsed.data.content,display_name:parsed.data.displayName||null,is_public:false,approved:false},{onConflict:"user_id"});if(error)return NextResponse.json({error:"Could not save feedback."},{status:500});return NextResponse.json({success:true});}
