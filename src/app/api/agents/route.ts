@@ -1,5 +1,5 @@
-
 import { NextResponse } from "next/server";
+import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -11,49 +11,81 @@ const agentSchema = z.object({
   isPublished: z.boolean().default(true),
 });
 
-type WorkspaceResult = {
+function getAdminSupabase() {
+  const url = ["https://", "cohzyoezfpqdgmojqiit", ".supabase.co"].join("");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) return null;
+  return createAdminClient(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+async function getOrCreateWorkspaceId(user: {
   id: string;
-};
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+}) {
+  const admin = getAdminSupabase();
+  if (!admin) return { workspaceId: null, error: "SUPABASE_SERVICE_ROLE_KEY missing in Cloudflare" };
+
+  const { data: existing } = await admin
+    .from("workspaces")
+    .select("id")
+    .eq("owner_id", user.id)
+    .maybeSingle();
+
+  if (existing?.id) {
+    return { workspaceId: existing.id as string, error: null };
+  }
+
+  const rawName =
+    typeof user.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name.trim()
+      : user.email?.split("@")[0] || "My";
+
+  const slug = `ws-${user.id.replace(/-/g, "").slice(0, 16)}`;
+
+  const { data: created, error: insertError } = await admin
+    .from("workspaces")
+    .insert({
+      owner_id: user.id,
+      name: `${rawName}'s Workspace`,
+      slug,
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !created?.id) {
+    return { workspaceId: null, error: insertError?.message || "Failed to create workspace" };
+  }
+
+  return { workspaceId: created.id as string, error: null };
+}
 
 export async function GET() {
   const supabase = await createClient();
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401 }
-    );
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const {
-    data: workspace,
-    error: workspaceError,
-  } = await supabase
-    .from("workspaces")
-    .select("id")
-    .eq("owner_id", user.id)
-    .maybeSingle()
-    .overrideTypes<WorkspaceResult, { merge: false }>();
-
-  if (workspaceError || !workspace) {
+  const { workspaceId } = await getOrCreateWorkspaceId(user);
+  if (!workspaceId) {
     return NextResponse.json({ agents: [] });
   }
 
-  const { data: agents, error } = await supabase
+  const admin = getAdminSupabase()!;
+  const { data: agents, error } = await admin
     .from("agents")
     .select("*")
-    .eq("workspace_id", workspace.id)
+    .eq("workspace_id", workspaceId)
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json(
-      { error: "Could not load agents" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Could not load agents" }, { status: 500 });
   }
 
   return NextResponse.json({ agents });
@@ -61,16 +93,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const supabase = await createClient();
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401 }
-    );
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const body = await request.json().catch(() => null);
@@ -78,39 +106,24 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.json(
-      {
-        error:
-          parsed.error.issues[0]?.message ||
-          "Invalid agent details",
-      },
+      { error: parsed.error.issues[0]?.message || "Invalid agent details" },
       { status: 400 }
     );
   }
 
-  const {
-    data: workspace,
-    error: workspaceError,
-  } = await supabase
-    .from("workspaces")
-    .select("id")
-    .eq("owner_id", user.id)
-    .maybeSingle()
-    .overrideTypes<WorkspaceResult, { merge: false }>();
-
-  if (workspaceError || !workspace) {
+  const { workspaceId, error: wsError } = await getOrCreateWorkspaceId(user);
+  if (!workspaceId) {
     return NextResponse.json(
-      {
-        error:
-          "Workspace not found. Please sign out and sign in again.",
-      },
-      { status: 409 }
+      { error: wsError || "Workspace setup failed" },
+      { status: 500 }
     );
   }
 
-  const { data: agent, error } = await supabase
+  const admin = getAdminSupabase()!;
+  const { data: agent, error } = await admin
     .from("agents")
     .insert({
-      workspace_id: workspace.id,
+      workspace_id: workspaceId,
       name: parsed.data.name,
       description: parsed.data.description || null,
       business_brief: parsed.data.businessBrief,
@@ -122,16 +135,10 @@ export async function POST(request: Request) {
 
   if (error || !agent) {
     return NextResponse.json(
-      {
-        error:
-          "Could not create agent. Check your database migration.",
-      },
+      { error: error?.message || "Could not create agent." },
       { status: 500 }
     );
   }
 
-  return NextResponse.json(
-    { agent },
-    { status: 201 }
-  );
+  return NextResponse.json({ agent }, { status: 201 });
 }
