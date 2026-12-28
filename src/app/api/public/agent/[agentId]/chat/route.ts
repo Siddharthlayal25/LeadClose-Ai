@@ -78,7 +78,7 @@ export async function POST(
     cfKey = undefined;
   }
 
-  const apiKey = cfKey || process.env.GROQ_API_KEY;
+  const apiKey = (cfKey || process.env.GROQ_API_KEY || "").trim();
   if (!apiKey) {
     return NextResponse.json(
       { error: "GROQ_API_KEY is missing in Cloudflare Variables and Secrets." },
@@ -139,12 +139,14 @@ export async function POST(
       .map((m) => m.content)
       .join(" ");
 
-    const groqEndpoint = ["https://", "https://groq.com", "/openai/v1/chat/completions"].join("");
-    const groqResponse = await fetch(groqEndpoint, {
+    const groqUrl = ["https://", "https://groq.com", "/openai/v1/chat/completions"].join("");
+    const groqResponse = await fetch(groqUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        "Accept": "application/json",
+        "User-Agent": "LeadCloseAI/1.0",
+        "Authorization": `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: "llama-3.1-8b-instant",
