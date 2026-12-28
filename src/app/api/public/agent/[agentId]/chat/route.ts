@@ -139,7 +139,7 @@ export async function POST(
       .map((m) => m.content)
       .join(" ");
 
-        const groqUrl = new URL("/openai/v1/chat/completions", "https://api." + "groq.com").toString();
+    const groqUrl = new URL("/openai/v1/chat/completions", "https://api." + "groq.com").toString();
     const groqResponse = await fetch(groqUrl, {
       method: "POST",
       headers: {
@@ -149,7 +149,7 @@ export async function POST(
         "Authorization": `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: "openai/gpt-oss-20b",
         temperature: 0.35,
         max_tokens: 450,
         response_format: { type: "json_object" },
