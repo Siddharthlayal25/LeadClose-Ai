@@ -139,7 +139,7 @@ export async function POST(
       .map((m) => m.content)
       .join(" ");
 
-    const groqUrl = ["https://", "https://groq.com", "/openai/v1/chat/completions"].join("");
+        const groqUrl = new URL("/openai/v1/chat/completions", "https://api." + "groq.com").toString();
     const groqResponse = await fetch(groqUrl, {
       method: "POST",
       headers: {
